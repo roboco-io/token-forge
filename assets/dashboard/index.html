@@ -547,6 +547,8 @@ function visibleTypes() {
     return { type, i, meta: typeMeta(type), ranked, best: ranked[0] || null,
       minPrice: prices.length ? Math.min(...prices) : null };
   }).filter(x =>
+    // 선택한 리전 어디에도 스팟 풀이 없는 타입은 목록에서 뺀다 (예: 도쿄·서울만 고르면 미국 전용 g7·p6-b200)
+    ORDER.some(r => state.regions.has(r) && !(DATA.noPool?.[x.type] || []).includes(r)) &&
     (!state.fams.size || state.fams.has(x.meta.family)) &&
     (state.arch === 'all' || x.meta.arch === state.arch) &&
     (!terms.length || terms.some(q => [x.type, ...x.meta.members].some(n => n.toLowerCase().includes(q)))) &&
@@ -712,8 +714,9 @@ function renderMatrix(list) {
       const noPool = DATA.noPool?.[x.type] || [];
       const cells = regs.map(r => {
         const m = METRICS[x.type][r];
+        // 스팟 풀이 없는 리전은 빈 칸으로 두고, 이유는 마우스를 올리면 보이게 한다
         if (!m) return noPool.includes(r)
-          ? `<td><span class="np" title="${t().noPoolShort}">${t().noPoolShort}</span></td>` : '<td><span class="np">—</span></td>';
+          ? `<td><span class="np" title="${t().noPoolShort}">—</span></td>` : '<td><span class="np">—</span></td>';
         return `<td><span class="sc" style="${m.avg48 != null ? heatStyle(m.avg48) : ''}" title="${t().cellTitle(m.avg48 ?? '—', m.score)}">${m.avg48 ?? '—'}</span><span class="pr">${m.price != null ? fmtPrice(m.price) : '—'}</span></td>`;
       }).join('');
       return `<tr data-type="${x.type}"${x.type === state.type ? ' class="sel"' : ''}>
