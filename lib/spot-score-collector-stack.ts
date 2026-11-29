@@ -12,7 +12,7 @@ import * as cloudfront from 'aws-cdk-lib/aws-cloudfront';
 import * as origins from 'aws-cdk-lib/aws-cloudfront-origins';
 import * as s3 from 'aws-cdk-lib/aws-s3';
 import * as s3deploy from 'aws-cdk-lib/aws-s3-deployment';
-import { COLLECT_TARGETS, CollectTarget, publisherCatalog, validateTargets } from './spot-collector-targets';
+import { COLLECT_TARGETS, CollectTarget, collectsAzScores, publisherCatalog, validateTargets } from './spot-collector-targets';
 
 /**
  * 퍼블리셔 코드(assets/dashboard-publisher)와 수집 대상 카탈로그(targets.json)를 담은 임시 디렉터리를 만든다.
@@ -55,13 +55,13 @@ export class SpotScoreCollectorStack extends cdk.Stack {
     const collectorFn = new lambda.Function(this, 'CollectorFn', {
       runtime: lambda.Runtime.NODEJS_22_X,
       handler: 'index.handler',
-      // 대상당 2회(리전·AZ 단위) 순차 조회 — 대상이 늘어도 여유가 있도록 120초
+      // 대상당 1-2회(리전 단위, GPU는 AZ 단위 추가) 순차 조회 — 대상이 늘어도 여유가 있도록 120초
       timeout: cdk.Duration.seconds(120),
       // 기본 128MB에서 대상 11개 실행 시 121MB, 256MB에서 대상 15개 실행 시 150MB 사용(2026-11-19 실측) — 메모리 부족으로 수집이 끊기지 않게 여유를 둔다
       memorySize: 256,
       environment: {
         TABLE_NAME: table.tableName,
-        TARGETS: JSON.stringify(COLLECT_TARGETS.map(t => ({ id: t.id, types: t.instanceTypes }))),
+        TARGETS: JSON.stringify(COLLECT_TARGETS.map(t => ({ id: t.id, types: t.instanceTypes, az: collectsAzScores(t) }))),
         REGIONS,
         TTL_DAYS: '90',
       },
@@ -87,8 +87,8 @@ exports.handler = async () => {
   // scope 키에 대상 id를 접두해 (scope, ts) 충돌을 막는다.
   for (const target of targets) {
     const type = target.id;
-    // single=false: 리전 단위 점수, single=true: AZ 단위 점수
-    for (const single of [false, true]) {
+    // single=false: 리전 단위 점수, single=true: AZ 단위 점수 (az 플래그가 있는 대상만 — 조회 구성 한도 때문)
+    for (const single of target.az ? [false, true] : [false]) {
       calls += 1;
       try {
         // NextToken이 오면 끝까지 읽는다. 단, 2026-11-18 실측으로는 MaxResults를 100으로 줘도 API가

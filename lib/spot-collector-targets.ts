@@ -15,13 +15,38 @@
  *
  * 대상을 추가하면 시간당 조회가 2회(리전 단위·AZ 단위) 늘어난다. AWS는 24시간 내 "새 조회 구성"의
  * 수를 제한할 수 있다고만 밝히고 수치는 공개하지 않으므로, 한 번에 많이 늘리지 말 것.
- * 2026-11-27에 대상 23개(새 조회 구성 46개)를 한 번에 추가했을 때, 그날 새 구성 약 20개가 성공한 뒤
- * 나머지는 MaxConfigLimitExceeded로 거부됐다. 거부된 대상은 수집기가 매시간 다시 시도하므로 한도가
- * 풀리는 대로 수집이 시작되며, 이미 24시간 안에 쓴 구성(기존 대상)은 한도와 무관하게 계속 수집된다.
+ * 한도의 실측값과 의미는 아래 OBSERVED_CONFIG_LIMIT 설명을 볼 것. validateTargets가 synth 시점에 예산을 검사한다.
  * id는 DynamoDB scope 키의 접두어로 쓰이므로 '#'을 포함할 수 없고, 한 번 배포한 id를 바꾸면
  * 그 대상의 과거 수집 이력이 대시보드에서 빠진다.
  */
-export type TargetFamily = 'gpu' | 't' | 'm' | 'c' | 'r' | 'i';
+export type TargetFamily = 'p' | 'g' | 't' | 'm' | 'c' | 'r' | 'i';
+
+/** GPU 계열(P·G)인지. GPU 대상은 타입 1개로 조회하고, AZ 단위 점수도 수집한다. */
+export function isGpuFamily(f: TargetFamily): boolean {
+  return f === 'p' || f === 'g';
+}
+
+/**
+ * AZ 단위 점수를 수집할지. GPU 대상만 수집한다. GPU가 아닌 묶음은 거의 모든 리전에서 9점이라
+ * AZ 단위 정보가 적고, 대상마다 조회 구성을 1개씩 아끼면 24시간 구성 한도(실측 50개) 안에 들 수 있다.
+ */
+export function collectsAzScores(t: CollectTarget): boolean {
+  return isGpuFamily(t.family);
+}
+
+/** 대상 목록이 매시간 쓰는 조회 구성 수 (리전 단위 1개 + AZ 단위 수집 시 1개) */
+export function configCount(targets: CollectTarget[]): number {
+  return targets.reduce((n, t) => n + (collectsAzScores(t) ? 2 : 1), 0);
+}
+
+/**
+ * 24시간 조회 구성 한도의 실측값. 2026-11-27 08시-11-28 23시(UTC) 40회 실행 동안 매시간 구성 76개 중 정확히
+ * 50개만 성공했다. 한도는 "새로 추가하는 구성 수"가 아니라 "최근 24시간 안에 사용한 구성의 총수"다. 수집기가
+ * 매시간 같은 구성을 다시 쓰므로, 총수가 한도를 넘으면 넘는 구성은 기다려도 영영 수집되지 않는다.
+ * 수동 조회 여유를 남기려고 카탈로그는 CONFIG_BUDGET 이하로 유지한다.
+ */
+export const OBSERVED_CONFIG_LIMIT = 50;
+export const CONFIG_BUDGET = 48;
 
 export interface CollectTarget {
   /** 피드(data.json)의 키. GPU는 인스턴스 타입 이름 그대로다. */
@@ -36,34 +61,27 @@ export interface CollectTarget {
   instanceTypes: string[];
 }
 
-/** [크기, vCPU, 메모리 GiB, GPU 수] */
-type GpuSize = [string, number, number, number];
-const G5_G6_SIZES: GpuSize[] = [
-  ['xlarge', 4, 16, 1], ['2xlarge', 8, 32, 1], ['4xlarge', 16, 64, 1], ['8xlarge', 32, 128, 1],
-  ['12xlarge', 48, 192, 4], ['16xlarge', 64, 256, 1], ['24xlarge', 96, 384, 4], ['48xlarge', 192, 768, 8],
-];
-const G4DN_SIZES: GpuSize[] = [
-  ['xlarge', 4, 16, 1], ['2xlarge', 8, 32, 1], ['4xlarge', 16, 64, 1], ['8xlarge', 32, 128, 1],
-  ['12xlarge', 48, 192, 4], ['16xlarge', 64, 256, 1], ['metal', 96, 384, 8],
-];
-
-/** GPU 계열의 크기별 단일 타입 대상. GPU 대상은 id가 타입 이름 그대로다. */
-function gpuSizes(prefix: string, gpuName: string, sizes: GpuSize[]): CollectTarget[] {
-  return sizes.map(([size, vcpu, gib, n]) => {
-    const type = `${prefix}.${size}`;
-    return { id: type, family: 'gpu', arch: 'x86', gpu: `${n}×${gpuName}`, spec: `${vcpu} vCPU · ${gib} GiB`, instanceTypes: [type] };
-  });
-}
-
 export const COLLECT_TARGETS: CollectTarget[] = [
-  { id: 'p5.48xlarge', family: 'gpu', arch: 'x86', gpu: '8×H100', spec: '192 vCPU · 2048 GiB', instanceTypes: ['p5.48xlarge'] },
-  { id: 'g6e.48xlarge', family: 'gpu', arch: 'x86', gpu: '8×L40S', spec: '192 vCPU · 1536 GiB', instanceTypes: ['g6e.48xlarge'] },
-  { id: 'g6e.24xlarge', family: 'gpu', arch: 'x86', gpu: '4×L40S', spec: '96 vCPU · 768 GiB', instanceTypes: ['g6e.24xlarge'] },
-  { id: 'g6e.12xlarge', family: 'gpu', arch: 'x86', gpu: '4×L40S', spec: '48 vCPU · 384 GiB', instanceTypes: ['g6e.12xlarge'] },
-  // g6·g5·g4dn은 스팟을 지원하는 전 크기를 수집한다 (2026-11-27 확인: 23개 모두 수집 리전 5곳에서 스팟 지원)
-  ...gpuSizes('g6', 'L4', G5_G6_SIZES),
-  ...gpuSizes('g5', 'A10G', G5_G6_SIZES),
-  ...gpuSizes('g4dn', 'T4', G4DN_SIZES),
+  // GPU는 학습·추론용 대형 크기만, 계열마다 최신 2세대만 수집한다 (2026-11-29 결정).
+  // 24시간 조회 구성 한도(실측 50개) 안에 들기 위해서다. 제공 리전 수는 2026-11-29 describe-instance-types 기준.
+  // P 계열: 6세대(B300·B200), 5세대(H200·H100)
+  { id: 'p6-b300.48xlarge', family: 'p', arch: 'x86', gpu: '8×B300', spec: '192 vCPU · 4096 GiB', instanceTypes: ['p6-b300.48xlarge'] }, // 4개 리전
+  { id: 'p6-b200.48xlarge', family: 'p', arch: 'x86', gpu: '8×B200', spec: '192 vCPU · 2048 GiB', instanceTypes: ['p6-b200.48xlarge'] }, // 미국 3개 리전
+  { id: 'p5en.48xlarge', family: 'p', arch: 'x86', gpu: '8×H200', spec: '192 vCPU · 2048 GiB', instanceTypes: ['p5en.48xlarge'] },
+  { id: 'p5.48xlarge', family: 'p', arch: 'x86', gpu: '8×H100', spec: '192 vCPU · 2048 GiB', instanceTypes: ['p5.48xlarge'] },
+  // G 계열: 7세대(g7e·g7), 6세대(g6e·g6)의 12·24·48xlarge
+  { id: 'g7e.48xlarge', family: 'g', arch: 'x86', gpu: '8×RTX PRO 6000', spec: '192 vCPU · 2048 GiB', instanceTypes: ['g7e.48xlarge'] },
+  { id: 'g7e.24xlarge', family: 'g', arch: 'x86', gpu: '4×RTX PRO 6000', spec: '96 vCPU · 1024 GiB', instanceTypes: ['g7e.24xlarge'] },
+  { id: 'g7e.12xlarge', family: 'g', arch: 'x86', gpu: '2×RTX PRO 6000', spec: '48 vCPU · 512 GiB', instanceTypes: ['g7e.12xlarge'] },
+  { id: 'g7.48xlarge', family: 'g', arch: 'x86', gpu: '8×RTX PRO 4500', spec: '192 vCPU · 768 GiB', instanceTypes: ['g7.48xlarge'] }, // g7은 미국 3개 리전
+  { id: 'g7.24xlarge', family: 'g', arch: 'x86', gpu: '4×RTX PRO 4500', spec: '96 vCPU · 384 GiB', instanceTypes: ['g7.24xlarge'] },
+  { id: 'g7.12xlarge', family: 'g', arch: 'x86', gpu: '2×RTX PRO 4500', spec: '48 vCPU · 192 GiB', instanceTypes: ['g7.12xlarge'] },
+  { id: 'g6e.48xlarge', family: 'g', arch: 'x86', gpu: '8×L40S', spec: '192 vCPU · 1536 GiB', instanceTypes: ['g6e.48xlarge'] },
+  { id: 'g6e.24xlarge', family: 'g', arch: 'x86', gpu: '4×L40S', spec: '96 vCPU · 768 GiB', instanceTypes: ['g6e.24xlarge'] },
+  { id: 'g6e.12xlarge', family: 'g', arch: 'x86', gpu: '4×L40S', spec: '48 vCPU · 384 GiB', instanceTypes: ['g6e.12xlarge'] },
+  { id: 'g6.48xlarge', family: 'g', arch: 'x86', gpu: '8×L4', spec: '192 vCPU · 768 GiB', instanceTypes: ['g6.48xlarge'] },
+  { id: 'g6.24xlarge', family: 'g', arch: 'x86', gpu: '4×L4', spec: '96 vCPU · 384 GiB', instanceTypes: ['g6.24xlarge'] },
+  { id: 'g6.12xlarge', family: 'g', arch: 'x86', gpu: '4×L4', spec: '48 vCPU · 192 GiB', instanceTypes: ['g6.12xlarge'] },
   { id: 't.medium', family: 't', arch: 'x86', spec: '2 vCPU · 4 GiB', instanceTypes: ['t3.medium', 't3a.medium', 't2.medium'] },
   { id: 't.large', family: 't', arch: 'x86', spec: '2 vCPU · 8 GiB', instanceTypes: ['t3.large', 't3a.large', 't2.large'] },
   // Graviton 버스터블은 t4g 한 세대뿐이라 같은 크기 3개를 만들 수 없어 크기를 섞는다 (가격은 사실상 medium 기준)
@@ -91,6 +109,10 @@ export function publisherCatalog(targets: CollectTarget[]) {
 
 /** 카탈로그의 구조적 오류를 synth 시점에 막는다. 문제가 있으면 무엇이 잘못됐는지 담아 throw한다. */
 export function validateTargets(targets: CollectTarget[]): void {
+  const configs = configCount(targets);
+  if (configs > CONFIG_BUDGET) {
+    throw new Error(`수집 대상의 조회 구성이 ${configs}개로 예산 ${CONFIG_BUDGET}개를 넘는다 (AWS 24시간 한도 실측 ${OBSERVED_CONFIG_LIMIT}개)`);
+  }
   const ids = new Set<string>();
   const owner = new Map<string, string>();
   for (const t of targets) {
@@ -98,7 +120,7 @@ export function validateTargets(targets: CollectTarget[]): void {
     if (ids.has(t.id)) throw new Error(`수집 대상 id가 중복된다: "${t.id}"`);
     ids.add(t.id);
     if (t.instanceTypes.length === 0) throw new Error(`수집 대상 "${t.id}"에 인스턴스 타입이 없다`);
-    if (t.family !== 'gpu' && t.instanceTypes.length < 3) {
+    if (!isGpuFamily(t.family) && t.instanceTypes.length < 3) {
       throw new Error(`수집 대상 "${t.id}": GPU가 아닌 계열은 타입을 3개 이상 묶어야 한다 (3개 미만이면 AWS가 항상 낮은 점수를 반환)`);
     }
     for (const it of t.instanceTypes) {

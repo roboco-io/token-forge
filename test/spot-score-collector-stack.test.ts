@@ -3,7 +3,10 @@ import * as path from 'path';
 import * as cdk from 'aws-cdk-lib';
 import { Template, Match } from 'aws-cdk-lib/assertions';
 import { SpotScoreCollectorStack, publisherAssetDir } from '../lib/spot-score-collector-stack';
-import { COLLECT_TARGETS, CollectTarget, publisherCatalog, validateTargets } from '../lib/spot-collector-targets';
+import {
+  COLLECT_TARGETS, CONFIG_BUDGET, CollectTarget, OBSERVED_CONFIG_LIMIT, collectsAzScores, configCount, isGpuFamily,
+  publisherCatalog, validateTargets,
+} from '../lib/spot-collector-targets';
 
 function makeCollectorTemplate(): Template {
   const app = new cdk.App();
@@ -61,18 +64,18 @@ function lambdaEnv(t: Template, runtime: string): Record<string, string> {
 
 test('수집기 TARGETS env는 카탈로그의 대상 id와 조회 타입 묶음을 그대로 담는다', () => {
   const targets = JSON.parse(lambdaEnv(makeCollectorTemplate(), 'nodejs22.x').TARGETS);
-  expect(targets).toEqual(COLLECT_TARGETS.map(x => ({ id: x.id, types: x.instanceTypes })));
+  expect(targets).toEqual(COLLECT_TARGETS.map(x => ({ id: x.id, types: x.instanceTypes, az: isGpuFamily(x.family) })));
   // 기존 GPU 대상은 id가 타입 이름 그대로여야 과거 수집 이력(scope 키)과 CLI 피드 조회가 이어진다
   for (const gpu of ['p5.48xlarge', 'g6e.48xlarge', 'g6e.24xlarge', 'g6e.12xlarge']) {
-    expect(targets).toContainEqual({ id: gpu, types: [gpu] });
+    expect(targets).toContainEqual({ id: gpu, types: [gpu], az: true });
   }
 });
 
 test('카탈로그는 t·m·c·r·i 계열을 포함하고, GPU가 아닌 대상은 타입 3개 이상 묶음이다', () => {
-  for (const family of ['gpu', 't', 'm', 'c', 'r', 'i']) {
+  for (const family of ['p', 'g', 't', 'm', 'c', 'r', 'i']) {
     expect(COLLECT_TARGETS.some(x => x.family === family)).toBe(true);
   }
-  for (const x of COLLECT_TARGETS.filter(x => x.family !== 'gpu')) {
+  for (const x of COLLECT_TARGETS.filter(x => !isGpuFamily(x.family))) {
     expect(x.instanceTypes.length).toBeGreaterThanOrEqual(3);
     // 대상의 계열 표기와 실제 타입 이름의 계열이 어긋나지 않는다
     for (const it of x.instanceTypes) expect(it.startsWith(x.family)).toBe(true);
@@ -86,7 +89,7 @@ test('validateTargets는 중복 id·중복 타입·3개 미만 묶음·# 포함 
   expect(() => validateTargets([base, { ...base, id: 'c.y', instanceTypes: ['c1.a', 'c5.a', 'c6.a'] }])).toThrow(/두 수집 대상/);
   expect(() => validateTargets([{ ...base, instanceTypes: ['c1.a', 'c2.a'] }])).toThrow(/3개 이상/);
   expect(() => validateTargets([{ ...base, id: 'c#x' }])).toThrow(/#/);
-  expect(() => validateTargets([{ ...base, family: 'gpu', instanceTypes: ['g1.a'] }])).not.toThrow();
+  expect(() => validateTargets([{ ...base, family: 'g', instanceTypes: ['g1.a'] }])).not.toThrow();
 });
 
 test('수집기 Lambda는 묶음 타입으로 조회하고 NextToken이 오면 이어서 읽는다', () => {
@@ -95,18 +98,29 @@ test('수집기 Lambda는 묶음 타입으로 조회하고 NextToken이 오면 �
   expect(code).toContain('InstanceTypes: target.types');
   expect(code).toContain('NextToken: token');
   expect(code).toContain('while (token)');
+  expect(code).toContain('target.az ? [false, true] : [false]');
 });
 
-test('g6·g5·g4dn은 스팟 지원 전 크기를 GPU 단일 타입 대상으로 수집한다', () => {
-  const ids = COLLECT_TARGETS.map(x => x.id);
-  for (const fam of ['g6', 'g5']) {
-    for (const size of ['xlarge', '2xlarge', '4xlarge', '8xlarge', '12xlarge', '16xlarge', '24xlarge', '48xlarge']) {
-      expect(ids).toContain(`${fam}.${size}`);
-    }
+test('GPU 대상은 P·G 계열 최신 2세대의 대형 크기만이다', () => {
+  const gpu = COLLECT_TARGETS.filter(x => isGpuFamily(x.family)).map(x => x.id);
+  expect(gpu.filter(id => id.startsWith('p')).sort()).toEqual(['p5.48xlarge', 'p5en.48xlarge', 'p6-b200.48xlarge', 'p6-b300.48xlarge']);
+  for (const fam of ['g7e', 'g7', 'g6e', 'g6']) {
+    for (const size of ['12xlarge', '24xlarge', '48xlarge']) expect(gpu).toContain(`${fam}.${size}`);
   }
-  for (const size of ['xlarge', '2xlarge', '4xlarge', '8xlarge', '12xlarge', '16xlarge', 'metal']) expect(ids).toContain(`g4dn.${size}`);
-  expect(COLLECT_TARGETS.find(x => x.id === 'g5.48xlarge')).toMatchObject({ family: 'gpu', gpu: '8×A10G', spec: '192 vCPU · 768 GiB', instanceTypes: ['g5.48xlarge'] });
-  expect(COLLECT_TARGETS.find(x => x.id === 'g4dn.12xlarge')).toMatchObject({ gpu: '4×T4', spec: '48 vCPU · 192 GiB' });
+  expect(gpu).toHaveLength(16);
+  // 계열 표기(p/g)가 타입 이름과 어긋나지 않는다
+  for (const x of COLLECT_TARGETS.filter(x => isGpuFamily(x.family))) expect(x.id[0]).toBe(x.family);
+});
+
+test('조회 구성 수는 예산(48) 이하이고, AZ 단위 조회는 GPU 대상만 한다', () => {
+  expect(configCount(COLLECT_TARGETS)).toBeLessThanOrEqual(CONFIG_BUDGET);
+  expect(CONFIG_BUDGET).toBeLessThan(OBSERVED_CONFIG_LIMIT);
+  for (const x of COLLECT_TARGETS) expect(collectsAzScores(x)).toBe(isGpuFamily(x.family));
+  const env = JSON.parse(lambdaEnv(makeCollectorTemplate(), 'nodejs22.x').TARGETS);
+  expect(env.filter((x: { az: boolean }) => x.az).length).toBe(COLLECT_TARGETS.filter(x => isGpuFamily(x.family)).length);
+  const base: CollectTarget = { id: 'g.x', family: 'g', arch: 'x86', spec: 's', instanceTypes: ['g9.x'] };
+  const many = Array.from({ length: 25 }, (_, i) => ({ ...base, id: `g${i}.x`, instanceTypes: [`g${i}.x`] }));
+  expect(() => validateTargets(many)).toThrow(/예산/);
 });
 
 test('퍼블리셔는 카탈로그를 환경 변수가 아닌 코드 패키지의 targets.json으로 받는다', () => {
@@ -122,7 +136,7 @@ test('퍼블리셔 카탈로그는 대시보드 필터용 메타(계열·아키�
   expect(targets).toContainEqual({
     id: 'c.xlarge', family: 'c', arch: 'x86', spec: '4 vCPU · 8 GiB', types: ['c7i.xlarge', 'c6i.xlarge', 'c5.xlarge'],
   });
-  expect(targets[0]).toMatchObject({ id: 'p5.48xlarge', family: 'gpu', gpu: '8×H100' });
+  expect(targets).toContainEqual(expect.objectContaining({ id: 'p5.48xlarge', family: 'p', gpu: '8×H100' }));
 });
 
 test('Lambda 환경 변수 합계는 4KB 한도 아래다 (대상을 늘릴 때의 안전선)', () => {
