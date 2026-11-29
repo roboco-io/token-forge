@@ -102,13 +102,16 @@
   .mx .tbtn:focus-visible, button.tile:focus-visible { outline: 2px solid var(--s-apne1); outline-offset: 1px; }
   .fam { display: inline-block; font-size: 0.68rem; font-weight: 600; letter-spacing: 0.03em; padding: 1px 7px; margin-left: 7px;
     border: 1px solid var(--ring); border-radius: 999px; color: var(--ink-2); vertical-align: middle; }
-  .mx th, .mx td { padding: 8px 12px; vertical-align: top; }
+  .mx th, .mx td { padding: 8px 10px; vertical-align: top; }
   .mx tbody tr { cursor: pointer; }
   .mx tbody tr:hover { background: var(--wash-good); }
   .mx tbody tr.sel { background: var(--wash-good); box-shadow: inset 3px 0 0 var(--s-apne1); }
   .mx .tbtn { font: 650 0.88rem/1.3 system-ui, sans-serif; background: none; border: none; padding: 0; color: var(--ink); cursor: pointer; }
-  .mx .mem { display: block; font-size: 0.74rem; color: var(--muted); margin-top: 2px; }
-  .mx .spec { color: var(--ink-2); }
+  .mx .mem { display: block; font-size: 0.74rem; color: var(--muted); margin-top: 2px; white-space: normal; max-width: 15em; }
+  /* 리전 이름 머리글(N. Virginia 등)은 두 줄로 접혀 열 너비를 줄인다 */
+  .mx th { white-space: normal; }
+  .mx .spec { color: var(--ink-2); white-space: normal; min-width: 10em; max-width: 14em; }
+  .mx .spec .sub { display: block; font-size: 0.74rem; color: var(--muted); margin-top: 2px; }
   .mx .sc { display: inline-block; min-width: 2.3em; text-align: center; padding: 2px 5px; border-radius: 5px; font-weight: 650; }
   .mx .pr { display: block; font-size: 0.74rem; color: var(--ink-2); margin-top: 3px; }
   .mx .np { color: var(--muted); font-size: 0.78rem; }
@@ -515,6 +518,12 @@ function specOf(type) {
   parts.push(m.arch === 'arm' ? 'Arm' : 'x86');
   return parts.join(' · ');
 }
+// 비교표용: GPU 구성을 첫 줄에, CPU·메모리·아키텍처를 둘째 줄에 둬 열 너비를 줄인다
+function specCell(type) {
+  const m = typeMeta(type);
+  const rest = [m.spec, m.arch === 'arm' ? 'Arm' : 'x86'].filter(Boolean).join(' · ');
+  return m.gpu ? `${m.gpu}<span class="sub">${rest}</span>` : rest;
+}
 
 // ---- 타입×리전 지표 (데이터에서 1회 계산) ----
 // 배치점수는 시간 단위로 출렁이므로 48h 평균을 1순위로 — "안정적 확보" 관점의 줄 세우기.
@@ -720,9 +729,9 @@ function renderMatrix(list) {
         return `<td><span class="sc" style="${m.avg48 != null ? heatStyle(m.avg48) : ''}" title="${t().cellTitle(m.avg48 ?? '—', m.score)}">${m.avg48 ?? '—'}</span><span class="pr">${m.price != null ? fmtPrice(m.price) : '—'}</span></td>`;
       }).join('');
       return `<tr data-type="${x.type}"${x.type === state.type ? ' class="sel"' : ''}>
-        <td><button type="button" class="tbtn" aria-pressed="${x.type === state.type}">${x.type}</button><span class="fam">${t().familyLabels[x.meta.family]}</span>${
+        <td><button type="button" class="tbtn" aria-pressed="${x.type === state.type}">${x.type}</button>${
           x.meta.members.length > 1 ? `<span class="mem">${x.meta.members.join(' · ')}</span>` : ''}</td>
-        <td class="spec">${specOf(x.type)}</td>
+        <td class="spec">${specCell(x.type)}</td>
         <td>${x.best ? `<span class="sw" style="background:${COLORS[x.best.region]}"></span>${shortName(x.best.region)}` : '—'}</td>
         ${cells}</tr>`;
     }).join('')}</tbody></table></div>`;
