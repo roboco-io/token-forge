@@ -71,8 +71,8 @@ test('수집기 TARGETS env는 카탈로그의 대상 id와 조회 타입 묶음
   }
 });
 
-test('카탈로그는 t·m·c·r·i 계열을 포함하고, GPU가 아닌 대상은 타입 3개 이상 묶음이다', () => {
-  for (const family of ['p', 'g', 't', 'm', 'c', 'r', 'i']) {
+test('카탈로그는 t·m·c·r 계열을 포함하고, GPU가 아닌 대상은 타입 3개 이상 묶음이다', () => {
+  for (const family of ['p', 'g', 't', 'm', 'c', 'r']) {
     expect(COLLECT_TARGETS.some(x => x.family === family)).toBe(true);
   }
   for (const x of COLLECT_TARGETS.filter(x => !isGpuFamily(x.family))) {

@@ -3,7 +3,7 @@
  *
  * "대상(target)"은 GetSpotPlacementScores 1회 조회에 함께 넣는 인스턴스 타입 묶음이다.
  * - GPU(P·G 계열)는 타입 1개가 대상 1개다. AWS 문서가 이 계열은 최소 타입 수 권고에서 제외한다.
- * - 그 외(T·M·C·R·I)는 같은 크기의 타입 3개를 한 대상으로 묶는다. AWS 문서에 따르면 P·G·Trn·Inf가
+ * - 그 외(T·M·C·R)는 같은 크기의 타입 3개를 한 대상으로 묶는다. AWS 문서에 따르면 P·G·Trn·Inf가
  *   아닌 타입을 1-2개만 지정하면 점수가 항상 낮게 반환된다(2026-11-18 실측: t4g.medium 단독은
  *   4개 리전에서 3점, 같은 계열 3개 묶음은 9점). 그래서 이 대상의 점수는 "묶음 중 아무 타입이나
  *   1대"의 확보 가능성을 뜻하고, 가격은 묶음 내 최저가다.
@@ -19,7 +19,7 @@
  * id는 DynamoDB scope 키의 접두어로 쓰이므로 '#'을 포함할 수 없고, 한 번 배포한 id를 바꾸면
  * 그 대상의 과거 수집 이력이 대시보드에서 빠진다.
  */
-export type TargetFamily = 'p' | 'g' | 't' | 'm' | 'c' | 'r' | 'i';
+export type TargetFamily = 'p' | 'g' | 't' | 'm' | 'c' | 'r';
 
 /** GPU 계열(P·G)인지. GPU 대상은 타입 1개로 조회하고, AZ 단위 점수도 수집한다. */
 export function isGpuFamily(f: TargetFamily): boolean {
@@ -92,9 +92,6 @@ export const COLLECT_TARGETS: CollectTarget[] = [
   { id: 'c.xlarge-arm', family: 'c', arch: 'arm', spec: '4 vCPU · 8 GiB', instanceTypes: ['c8g.xlarge', 'c7g.xlarge', 'c6g.xlarge'] },
   { id: 'r.xlarge', family: 'r', arch: 'x86', spec: '4 vCPU · 32 GiB', instanceTypes: ['r7i.xlarge', 'r6i.xlarge', 'r5.xlarge'] },
   { id: 'r.xlarge-arm', family: 'r', arch: 'arm', spec: '4 vCPU · 32 GiB', instanceTypes: ['r8g.xlarge', 'r7g.xlarge', 'r6g.xlarge'] },
-  { id: 'i.xlarge', family: 'i', arch: 'x86', spec: '4 vCPU · 30.5-32 GiB · NVMe 937-950 GB', instanceTypes: ['i7i.xlarge', 'i4i.xlarge', 'i3.xlarge'] },
-  // 5개 리전 모두에 있는 Graviton 스토리지 최적화 세대는 i8g뿐이라 t4g처럼 크기를 섞는다 (가격은 사실상 large 기준)
-  { id: 'i8g.mixed', family: 'i', arch: 'arm', spec: '2-8 vCPU · 16-64 GiB · NVMe 468-1875 GB', instanceTypes: ['i8g.large', 'i8g.xlarge', 'i8g.2xlarge'] },
 ];
 
 /**
