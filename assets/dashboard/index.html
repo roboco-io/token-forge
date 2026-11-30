@@ -69,6 +69,7 @@
     -webkit-mask: url(roboco-logo.svg) center / contain no-repeat; mask: url(roboco-logo.svg) center / contain no-repeat; }
   header h1 { font-size: 1.45rem; margin: 0 0 4px; text-wrap: balance; }
   header .sub { color: var(--ink-2); font-size: 0.9rem; margin: 0; }
+  header .fleetnote { color: var(--ink-2); font-size: 0.86rem; margin: 6px 0 0; max-width: 62em; }
   .toolbar { display: flex; flex-wrap: wrap; align-items: center; gap: 10px 18px; margin: 16px 0 6px; }
   .ranges, .chips, .langsw { display: inline-flex; border: 1px solid var(--ring); border-radius: 8px; overflow: hidden; flex: none; }
   .ranges button, .chips button, .langsw button { font: 600 0.8rem/1 system-ui, sans-serif; padding: 7px 12px; border: none; cursor: pointer;
@@ -183,6 +184,7 @@
         <div>
           <h1 id="h1"></h1>
           <p class="sub" id="sub"></p>
+          <p class="fleetnote" id="fleetNote"></p>
         </div>
       </div>
       <div class="langsw" id="langsw"></div>
@@ -249,7 +251,9 @@ const I18N = {
     noMatch: 'No instance type matches these filters. Loosen a filter or reset.',
     noPoolShort: 'no spot pool',
     cellTitle: (avg, score) => `48h avg ${avg} · current score ${score}`,
-    groupNote: members => ` · <b>Scored as a group: ${members}</b> — AWS always returns a low score when a request names fewer than three non-GPU types, so the collector asks for "any of these three". The price is the lowest among them.`,
+    fleet: 'fleet',
+    fleetNote: '<b>GPU (P, G) rows are single instance types. Every other row is a Spot Fleet group</b>: this dashboard assumes those workloads run on Spot Fleet, so each row scores a set of types you would put in one fleet (several generations of the same size; t4g mixes sizes because it has one generation). The score is the chance of getting any one type in the group, and the price is the lowest among them.',
+    groupNote: members => ` · <b>Fleet group: ${members}</b> — scored as "any of these types", as a Spot Fleet would request them. AWS also always returns a low score when a request names fewer than three non-GPU types. The price is the lowest among them.`,
     explain1Title: 'What is a Spot Instance?',
     explain1P: 'A purchase option that rents AWS’s <b>idle EC2 capacity at up to 90% off</b> the on-demand price. In exchange, AWS may reclaim that capacity, which can <b>terminate the instance after a 2-minute warning</b>, and under heavy demand the capacity may not be available to begin with.',
     explain1Li: [
@@ -320,7 +324,9 @@ const I18N = {
     noMatch: '조건에 맞는 인스턴스 타입이 없습니다. 필터를 완화하거나 초기화하세요.',
     noPoolShort: '스팟 풀 없음',
     cellTitle: (avg, score) => `48h 평균 ${avg} · 현재 점수 ${score}`,
-    groupNote: members => ` · <b>묶음 조회: ${members}</b> — GPU가 아닌 타입은 3개 미만으로 조회하면 AWS가 항상 낮은 점수를 반환하므로, 수집기가 "이 3개 중 아무 타입"으로 조회합니다. 가격은 3개 중 최저가입니다.`,
+    fleet: '플릿',
+    fleetNote: '<b>GPU(P·G) 행은 인스턴스 타입 하나씩입니다. 그 외 행은 모두 스팟 플릿 묶음입니다.</b> 이 대시보드는 GPU가 아닌 작업을 스팟 플릿으로 운영한다고 전제하므로, 한 플릿에 함께 넣을 만한 타입(같은 크기의 여러 세대, 세대가 하나뿐인 t4g는 여러 크기)을 한 행으로 묶어 조회합니다. 점수는 묶음 중 아무 타입이든 1대 확보할 가능성이고, 가격은 묶음 중 최저가입니다.',
+    groupNote: members => ` · <b>플릿 묶음: ${members}</b> — 스팟 플릿이 요청하듯 "이 타입 중 아무것이나"로 조회합니다. GPU가 아닌 타입을 3개 미만으로 조회하면 AWS가 항상 낮은 점수를 반환하는 것도 묶는 이유입니다. 가격은 묶음 중 최저가입니다.`,
     explain1Title: '스팟 인스턴스란?',
     explain1P: 'AWS의 <b>유휴 EC2 용량을 온디맨드 대비 최대 90% 할인</b>된 시세로 빌리는 구매 방식입니다. 대신 AWS가 용량을 회수해야 하면 <b>2분 전 통지 후 인스턴스가 중단</b>될 수 있고, 수요가 몰리면 애초에 확보 자체가 안 되기도 합니다.',
     explain1Li: [
@@ -391,7 +397,9 @@ const I18N = {
     noMatch: '条件に一致するインスタンスタイプがありません。フィルタを緩めるかリセットしてください。',
     noPoolShort: 'スポットプールなし',
     cellTitle: (avg, score) => `48h平均 ${avg} · 現在スコア ${score}`,
-    groupNote: members => ` · <b>グループ照会: ${members}</b> — GPU以外のタイプは3つ未満で照会するとAWSが常に低いスコアを返すため、収集機は「この3つのいずれか」で照会します。価格は3つの中の最安値です。`,
+    fleet: 'フリート',
+    fleetNote: '<b>GPU(P・G)の行はインスタンスタイプ1つずつです。それ以外の行はすべてスポットフリートのグループです。</b>このダッシュボードはGPU以外のワークロードをスポットフリートで運用する前提のため、1つのフリートに一緒に入れるタイプ(同じサイズの複数世代、世代が1つしかないt4gは複数サイズ)を1行にまとめて照会します。スコアはグループ内のいずれか1台を確保できる可能性、価格はグループ内の最安値です。',
+    groupNote: members => ` · <b>フリートグループ: ${members}</b> — スポットフリートと同様に「これらのいずれか」で照会します。GPU以外のタイプを3つ未満で照会するとAWSが常に低いスコアを返すこともまとめる理由です。価格はグループ内の最安値です。`,
     explain1Title: 'スポットインスタンスとは？',
     explain1P: 'AWSの<b>余剰EC2キャパシティをオンデマンド比最大90%割引</b>で借りる購入方式です。その代わり、AWSがキャパシティを回収する必要が生じると<b>2分前通知の後にインスタンスが中断</b>されることがあり、需要が集中すると確保自体ができない場合もあります。',
     explain1Li: [
@@ -518,6 +526,15 @@ function specOf(type) {
   parts.push(m.arch === 'arm' ? 'Arm' : 'x86');
   return parts.join(' · ');
 }
+// 화면에 보이는 이름. 묶음(플릿) 대상은 내부 id(m.xlarge-arm 등) 대신 계열·아키텍처·크기로 부른다.
+// 크기가 섞인 묶음(t4g)은 가장 작은 크기와 가장 큰 크기를 잇는다 — members는 작은 크기부터 둔다.
+function typeLabel(type) {
+  const m = typeMeta(type);
+  if (m.members.length < 2) return type;
+  const sizes = [...new Set(m.members.map(n => n.split('.')[1]))];
+  const size = sizes.length > 1 ? `${sizes[0]}-${sizes[sizes.length - 1]}` : sizes[0];
+  return `${m.members[0][0].toUpperCase()} · ${m.arch === 'arm' ? 'Arm' : 'x86'} · ${size} ${t().fleet}`;
+}
 // 비교표용: GPU 구성을 첫 줄에, CPU·메모리·아키텍처를 둘째 줄에 둬 열 너비를 줄인다
 function specCell(type) {
   const m = typeMeta(type);
@@ -560,7 +577,7 @@ function visibleTypes() {
     ORDER.some(r => state.regions.has(r) && !(DATA.noPool?.[x.type] || []).includes(r)) &&
     (!state.fams.size || state.fams.has(x.meta.family)) &&
     (state.arch === 'all' || x.meta.arch === state.arch) &&
-    (!terms.length || terms.some(q => [x.type, ...x.meta.members].some(n => n.toLowerCase().includes(q)))) &&
+    (!terms.length || terms.some(q => [x.type, typeLabel(x.type), ...x.meta.members].some(n => n.toLowerCase().includes(q)))) &&
     (!state.min || (x.best?.avg48 ?? -1) >= state.min));
   const byPrice = (a, b) => (a.minPrice ?? Infinity) - (b.minPrice ?? Infinity);
   const cmp = {
@@ -621,6 +638,7 @@ function renderChrome() {
 
   document.getElementById('fine').textContent = t().footnote;
   if (DATA) document.getElementById('sub').textContent = t().sub(DATA.generated);
+  document.getElementById('fleetNote').innerHTML = t().fleetNote;
 }
 readHash();
 renderChrome();
@@ -708,7 +726,7 @@ function renderTiles(list) {
       ((b.best.avg48 ?? -1) - (a.best.avg48 ?? -1)) || ((a.best.price ?? Infinity) - (b.best.price ?? Infinity)))[0];
     if (!top) return `<div class="tile"><div class="k">${t().familyLabels[f]}</div><div class="v">${t().noData}</div></div>`;
     return `<button type="button" class="tile" data-type="${top.type}"><div class="k">${t().mostStable(t().familyLabels[f])}</div>
-      <div class="v">${top.type}</div>
+      <div class="v">${typeLabel(top.type)}</div>
       <div class="d">${t().tileLine(shortName(top.best.region), top.best.avg48 ?? '—', top.best.price != null ? fmtPrice(top.best.price) : '—')}</div></button>`;
   }).join('');
 }
@@ -729,7 +747,7 @@ function renderMatrix(list) {
         return `<td><span class="sc" style="${m.avg48 != null ? heatStyle(m.avg48) : ''}" title="${t().cellTitle(m.avg48 ?? '—', m.score)}">${m.avg48 ?? '—'}</span><span class="pr">${m.price != null ? fmtPrice(m.price) : '—'}</span></td>`;
       }).join('');
       return `<tr data-type="${x.type}"${x.type === state.type ? ' class="sel"' : ''}>
-        <td><button type="button" class="tbtn" aria-pressed="${x.type === state.type}">${x.type}</button>${
+        <td><button type="button" class="tbtn" aria-pressed="${x.type === state.type}">${typeLabel(x.type)}</button>${
           x.meta.members.length > 1 ? `<span class="mem">${x.meta.members.join(' · ')}</span>` : ''}</td>
         <td class="spec">${specCell(x.type)}</td>
         <td>${x.best ? `<span class="sw" style="background:${COLORS[x.best.region]}"></span>${shortName(x.best.region)}` : '—'}</td>
@@ -880,7 +898,7 @@ function renderDetail() {
   const noPool = (DATA.noPool?.[type] || []);
   const sec = document.createElement('section'); sec.className = 'type'; sec.dataset.type = type;
   const meta = typeMeta(type);
-  sec.innerHTML = `<h2>${type} <span class="fam">${t().familyLabels[meta.family]}</span></h2>
+  sec.innerHTML = `<h2>${typeLabel(type)} <span class="fam">${t().familyLabels[meta.family]}</span></h2>
     <p class="note">${t().typeNotes[type] || specOf(type)}${meta.members.length > 1 ? t().groupNote(meta.members.join(', ')) : ''}${noPool.length ? t().noPoolSuffix(noPool.map(shortName).join(', ')) : ''}</p>`;
   const grid1 = document.createElement('div'); grid1.className = 'charts';
   const c1 = document.createElement('div'); c1.className = 'card'; c1.innerHTML = `<h3>${t().chartScoreTitle}</h3>`;
